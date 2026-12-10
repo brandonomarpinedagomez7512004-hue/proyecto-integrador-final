@@ -3,9 +3,10 @@
 // así que si cambias algo aquí, cámbialo también en sw.js.
 
 const DB_NAME = 'devconnect-db';
-const DB_VERSION = 2;               // v2: se agrega el almacén "sync-posts" (cola de sincronización)
+const DB_VERSION = 3;               // v3: se agrega el almacén "perfil" (Entregable 13); v2 agregó "sync-posts"
 const STORE_NAME = 'posts';         // publicaciones (copia local para pintar el feed)
 const STORE_COLA = 'sync-posts';    // cola: publicaciones creadas sin conexión que faltan por enviar
+const STORE_PERFIL = 'perfil';      // perfil del usuario (registro único con id "usuario_activo")
 
 // "upgrade" se ejecuta solo cuando la base no existe o cambia la versión.
 const dbPromise = idb.openDB(DB_NAME, DB_VERSION, {
@@ -18,6 +19,10 @@ const dbPromise = idb.openDB(DB_NAME, DB_VERSION, {
         if (!db.objectStoreNames.contains(STORE_COLA)) {
             db.createObjectStore(STORE_COLA, { keyPath: 'id' });
             console.log('IndexedDB: Almacén "sync-posts" creado con éxito.');
+        }
+        if (!db.objectStoreNames.contains(STORE_PERFIL)) {
+            db.createObjectStore(STORE_PERFIL, { keyPath: 'id' });
+            console.log('IndexedDB: Almacén "perfil" creado con éxito.');
         }
     },
     // Si otra pestaña tiene abierta una versión vieja, la cerramos para no bloquear la actualización
@@ -50,4 +55,10 @@ async function borrarDeIndexedDB(tabla, id) {
     const store = tx.objectStore(tabla);
     await store.delete(id);
     await tx.done;
+}
+
+// Obtener UN registro por su id (devuelve undefined si no existe)
+async function obtenerUnoDeIndexedDB(tabla, id) {
+    const db = await dbPromise;
+    return await db.get(tabla, id);
 }

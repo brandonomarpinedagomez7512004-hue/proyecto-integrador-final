@@ -16,15 +16,16 @@ const FIRESTORE_URL =
 
 // Misma base de datos que js/db.js (nombre y versión deben coincidir)
 const DB_NAME = 'devconnect-db';
-const DB_VERSION = 2;
+const DB_VERSION = 3; // debe coincidir con js/db.js (v3: almacén "perfil")
 const STORE_POSTS = 'posts';
 const STORE_COLA = 'sync-posts';
+const STORE_PERFIL = 'perfil';
 const TAG_SYNC = 'sync-posts';
 
 // ---------------------------------------------------------------
 // 1. CACHÉ DEL APP SHELL
 // ---------------------------------------------------------------
-const CACHE_NAME = 'devconnect-shell-v7'; // subimos de v6 a v7
+const CACHE_NAME = 'devconnect-shell-v8'; // subimos de v7 a v8 (Entregable 13)
 
 // Recursos propios + externos con CORS (addAll)
 const STATIC_ASSETS = [
@@ -151,6 +152,9 @@ function abrirDB() {
       }
       if (!db.objectStoreNames.contains(STORE_COLA)) {
         db.createObjectStore(STORE_COLA, { keyPath: 'id' });
+      }
+      if (!db.objectStoreNames.contains(STORE_PERFIL)) {
+        db.createObjectStore(STORE_PERFIL, { keyPath: 'id' });
       }
     }
   });

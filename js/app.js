@@ -1,6 +1,7 @@
 // app.js - Lógica del cliente de DevConnect
 // Incluye: feed (CSR) desde IndexedDB, modal para publicar, cola de sincronización
 // offline (sync-posts), lectura en tiempo real de Firestore (onSnapshot) y registro del Service Worker.
+// Entregable 13: botón Recargar, búsqueda reactiva y modal de perfil (IndexedDB + Firestore).
 
 console.log('App Shell de DevConnect inicializado correctamente.');
 
@@ -39,6 +40,11 @@ const publicaciones = [
 ];
 
 const COLORES = ['bg-blue-500', 'bg-green-500', 'bg-purple-500', 'bg-orange-500', 'bg-pink-500', 'bg-teal-500'];
+
+// Estado compartido por los módulos del Entregable 13
+let autorPorDefecto = 'Brandon Pineda'; // se actualiza con el nombre del perfil guardado
+let feedCompleto = [];                  // todas las publicaciones (sin filtrar)
+let terminoBusqueda = '';               // lo que el usuario escribe en el buscador
 
 // ---------------------------------------------------------------
 // 2. UTILIDADES
@@ -116,11 +122,12 @@ async function cargarFeed() {
   try {
     const guardadas = await obtenerDeIndexedDB('posts');
     guardadas.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
-    renderizarFeed([...guardadas, ...publicaciones]);
+    feedCompleto = [...guardadas, ...publicaciones];
   } catch (error) {
     console.error('No se pudo leer IndexedDB:', error);
-    renderizarFeed(publicaciones);
+    feedCompleto = [...publicaciones];
   }
+  aplicarFiltro(); // pinta todo, o solo lo que coincide si hay una búsqueda activa
 }
 
 // ---------------------------------------------------------------
@@ -130,6 +137,7 @@ const modal = document.getElementById('modal-post');
 const formulario = document.getElementById('form-post');
 
 function abrirModal() {
+  document.getElementById('input-autor').value = autorPorDefecto;
   modal.classList.remove('hidden');
   document.getElementById('input-texto').focus();
 }
@@ -137,7 +145,7 @@ function abrirModal() {
 function cerrarModal() {
   modal.classList.add('hidden');
   formulario.reset();
-  document.getElementById('input-autor').value = 'Brandon Pineda';
+  document.getElementById('input-autor').value = autorPorDefecto;
 }
 
 document.getElementById('btn-nuevo').addEventListener('click', abrirModal);
@@ -148,7 +156,7 @@ formulario.addEventListener('submit', async e => {
   e.preventDefault();
 
   const texto = document.getElementById('input-texto').value.trim();
-  const autor = document.getElementById('input-autor').value.trim() || 'Brandon Pineda';
+  const autor = document.getElementById('input-autor').value.trim() || autorPorDefecto;
   if (!texto) return;
 
   const post = {
@@ -198,13 +206,6 @@ function pedirSincronizacionManual(registro) {
   const sw = registro.active || navigator.serviceWorker.controller;
   if (sw) sw.postMessage({ tipo: 'SYNC_AHORA' });
 }
-
-// Botón de sincronizar del Header
-document.getElementById('btn-sync').addEventListener('click', async () => {
-  console.log('App: sincronización manual desde el Header.');
-  const registro = await navigator.serviceWorker.ready;
-  pedirSincronizacionManual(registro);
-});
 
 // El Service Worker avisa cuando termina de enviar un post: repintamos para quitar la insignia
 if ('serviceWorker' in navigator) {
@@ -261,10 +262,256 @@ function iniciarTiempoReal() {
 }
 
 // ---------------------------------------------------------------
-// 8. ARRANQUE
+// 8. MÓDULO 1 — RECARGAR (icono que gira + refresca el contenido)
+// ---------------------------------------------------------------
+const btnRecargar = document.getElementById('btn-recargar');
+const iconoRecargar = document.getElementById('icono-recargar');
+let recargando = false; // evita clics repetidos mientras ya está recargando
+
+function esperar(ms) {
+  return new Promise(resolver => setTimeout(resolver, ms));
+}
+
+async function recargarContenido() {
+  if (recargando) return;
+  recargando = true;
+  btnRecargar.disabled = true;
+  iconoRecargar.classList.add('fa-spin'); // animación de estado: el icono gira
+  console.log('Recargar: actualizando contenido...');
+
+  try {
+    const inicio = Date.now();
+    await cargarFeed(); // vuelve a leer IndexedDB y repinta el feed
+
+    // Con internet, también se vacía la cola de sincronización hacia Firestore
+    if (navigator.onLine && 'serviceWorker' in navigator) {
+      const registro = await navigator.serviceWorker.ready;
+      pedirSincronizacionManual(registro);
+    }
+
+    // El giro dura al menos 800 ms para que se note la animación
+    await esperar(Math.max(0, 800 - (Date.now() - inicio)));
+    console.log('Recargar: contenido actualizado.');
+  } catch (error) {
+    console.error('Recargar: no se pudo actualizar.', error);
+  } finally {
+    iconoRecargar.classList.remove('fa-spin');
+    btnRecargar.disabled = false;
+    recargando = false;
+  }
+}
+
+btnRecargar.addEventListener('click', recargarContenido);
+
+// ---------------------------------------------------------------
+// 9. MÓDULO 2 — BÚSQUEDA REACTIVA (filtra el feed en vivo al escribir)
+// ---------------------------------------------------------------
+const barraBusqueda = document.getElementById('barra-busqueda');
+const inputBusqueda = document.getElementById('input-busqueda');
+const resumenBusqueda = document.getElementById('resumen-busqueda');
+const navInicio = document.getElementById('nav-inicio');
+const navBuscar = document.getElementById('nav-buscar');
+
+// Minúsculas y sin acentos, para que "tecnologia" encuentre "tecnología"
+function normalizarTexto(texto) {
+  return String(texto || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim();
+}
+
+// Devuelve solo las publicaciones cuyo autor o texto contienen el término
+function filtrarPublicaciones(lista, termino) {
+  const buscado = normalizarTexto(termino);
+  if (!buscado) return lista;
+  return lista.filter(post =>
+    normalizarTexto(post.autor).includes(buscado) ||
+    normalizarTexto(post.texto).includes(buscado)
+  );
+}
+
+// Aplica el filtro actual y pinta el resultado
+function aplicarFiltro() {
+  const feed = document.getElementById('feed');
+  const resultado = filtrarPublicaciones(feedCompleto, terminoBusqueda);
+
+  if (terminoBusqueda.trim() && resultado.length === 0) {
+    feed.innerHTML = `
+      <div class="text-center text-gray-500 mt-10">
+        <i class="fa-regular fa-face-frown text-3xl mb-2"></i>
+        <p>Sin resultados para "${escaparHTML(terminoBusqueda)}"</p>
+      </div>`;
+  } else {
+    renderizarFeed(resultado);
+  }
+
+  resumenBusqueda.textContent = terminoBusqueda.trim()
+    ? `${resultado.length} de ${feedCompleto.length} publicaciones`
+    : '';
+}
+
+function marcarNavegacion(activo) {
+  navInicio.classList.toggle('text-blue-600', activo === 'inicio');
+  navBuscar.classList.toggle('text-blue-600', activo === 'buscar');
+}
+
+function abrirBusqueda() {
+  barraBusqueda.classList.remove('hidden');
+  marcarNavegacion('buscar');
+  inputBusqueda.focus();
+}
+
+function cerrarBusqueda() {
+  barraBusqueda.classList.add('hidden');
+  inputBusqueda.value = '';
+  terminoBusqueda = '';
+  marcarNavegacion('inicio');
+  aplicarFiltro(); // vuelve a mostrar todo el feed
+}
+
+// Evento "input": se dispara con CADA letra, por eso el filtrado es en vivo
+inputBusqueda.addEventListener('input', () => {
+  terminoBusqueda = inputBusqueda.value;
+  aplicarFiltro();
+});
+
+inputBusqueda.addEventListener('keydown', e => {
+  if (e.key === 'Escape') cerrarBusqueda();
+});
+
+document.getElementById('btn-limpiar-busqueda').addEventListener('click', () => {
+  inputBusqueda.value = '';
+  terminoBusqueda = '';
+  aplicarFiltro();
+  inputBusqueda.focus();
+});
+
+navBuscar.addEventListener('click', () => {
+  if (barraBusqueda.classList.contains('hidden')) abrirBusqueda();
+  else inputBusqueda.focus();
+});
+navInicio.addEventListener('click', cerrarBusqueda);
+
+// ---------------------------------------------------------------
+// 10. MÓDULO 3 — PERFIL (modal; IndexedDB "perfil" + Firestore "perfiles")
+// ---------------------------------------------------------------
+const ID_PERFIL = 'usuario_activo'; // id del único registro de perfil
+const modalPerfil = document.getElementById('modal-perfil');
+const formPerfil = document.getElementById('form-perfil');
+const estadoPerfil = document.getElementById('estado-perfil');
+
+function mostrarEstadoPerfil(texto) {
+  estadoPerfil.textContent = texto;
+}
+
+// Muestra el nombre en la barra inferior y lo usa como autor por defecto al publicar
+function aplicarPerfilEnPantalla(perfil) {
+  const texto = document.getElementById('nav-perfil-texto');
+  if (perfil && perfil.nombre) {
+    texto.textContent = perfil.nombre.split(' ')[0];
+    autorPorDefecto = perfil.nombre;
+  } else {
+    texto.textContent = 'Perfil';
+  }
+}
+
+// Rellena el formulario con lo guardado en IndexedDB
+async function abrirModalPerfil() {
+  const perfil = await obtenerUnoDeIndexedDB('perfil', ID_PERFIL);
+  document.getElementById('perfil-nombre').value = perfil ? perfil.nombre : '';
+  document.getElementById('perfil-usuario').value = perfil ? perfil.usuario : '';
+  document.getElementById('perfil-correo').value = perfil ? perfil.correo : '';
+  document.getElementById('perfil-bio').value = perfil ? perfil.bio : '';
+  mostrarEstadoPerfil(perfil
+    ? (perfil.sincronizado ? 'Perfil guardado y sincronizado con la nube.' : 'Perfil guardado en este dispositivo.')
+    : '');
+  modalPerfil.classList.remove('hidden');
+  document.getElementById('perfil-nombre').focus();
+}
+
+function cerrarModalPerfil() {
+  modalPerfil.classList.add('hidden');
+}
+
+// Envía el perfil a Cloud Firestore (colección "perfiles", documento "usuario_activo").
+// Devuelve true si Firestore lo confirmó. Sin internet no se confirma: queda pendiente.
+async function enviarPerfilAFirestore(perfil) {
+  if (!dbFirestore || !navigator.onLine) return false;
+
+  const { sincronizado, ...datos } = perfil; // "sincronizado" es solo un dato local
+  const envio = dbFirestore.collection('perfiles').doc(perfil.id).set(datos);
+  const limite = new Promise((_, rechazar) => setTimeout(() => rechazar(new Error('tiempo agotado')), 8000));
+
+  try {
+    await Promise.race([envio, limite]);
+    perfil.sincronizado = true;
+    await guardarEnIndexedDB('perfil', perfil); // anotamos que ya está en la nube
+    console.log('Perfil: sincronizado con Firestore (perfiles/' + perfil.id + ').');
+    return true;
+  } catch (error) {
+    console.warn('Perfil: no se pudo sincronizar con Firestore.', error);
+    return false;
+  }
+}
+
+// Si el perfil quedó pendiente (sin internet), se reintenta al volver la conexión o al abrir la app
+async function sincronizarPerfilPendiente() {
+  const perfil = await obtenerUnoDeIndexedDB('perfil', ID_PERFIL);
+  if (perfil && !perfil.sincronizado) await enviarPerfilAFirestore(perfil);
+}
+
+formPerfil.addEventListener('submit', async e => {
+  e.preventDefault();
+
+  const perfil = {
+    id: ID_PERFIL,
+    nombre: document.getElementById('perfil-nombre').value.trim(),
+    usuario: document.getElementById('perfil-usuario').value.trim(),
+    correo: document.getElementById('perfil-correo').value.trim(),
+    bio: document.getElementById('perfil-bio').value.trim(),
+    actualizadoEn: Date.now(),
+    sincronizado: false
+  };
+  if (!perfil.nombre) return;
+
+  try {
+    await guardarEnIndexedDB('perfil', perfil); // 1) primero local: funciona sin internet
+    aplicarPerfilEnPantalla(perfil);
+    mostrarEstadoPerfil('Guardado en este dispositivo. Sincronizando con la nube...');
+
+    const enNube = await enviarPerfilAFirestore(perfil); // 2) luego la nube
+    mostrarEstadoPerfil(enNube
+      ? 'Perfil guardado y sincronizado con la nube.'
+      : 'Guardado en este dispositivo. Se enviará a la nube cuando haya conexión.');
+  } catch (error) {
+    console.error('No se pudo guardar el perfil:', error);
+    mostrarEstadoPerfil('No se pudo guardar el perfil.');
+  }
+});
+
+document.getElementById('nav-perfil').addEventListener('click', abrirModalPerfil);
+document.getElementById('btn-cancelar-perfil').addEventListener('click', cerrarModalPerfil);
+modalPerfil.addEventListener('click', e => { if (e.target === modalPerfil) cerrarModalPerfil(); });
+window.addEventListener('online', sincronizarPerfilPendiente);
+
+// Al abrir la app: recupera el perfil guardado (así se mantiene tras F5)
+async function iniciarPerfil() {
+  try {
+    const perfil = await obtenerUnoDeIndexedDB('perfil', ID_PERFIL);
+    aplicarPerfilEnPantalla(perfil);
+    if (perfil && !perfil.sincronizado) sincronizarPerfilPendiente();
+  } catch (error) {
+    console.error('No se pudo leer el perfil:', error);
+  }
+}
+
+// ---------------------------------------------------------------
+// 11. ARRANQUE
 // ---------------------------------------------------------------
 cargarFeed();
 iniciarTiempoReal();
+iniciarPerfil();
 
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('/sw.js')

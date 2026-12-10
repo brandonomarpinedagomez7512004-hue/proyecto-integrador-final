@@ -26,11 +26,25 @@
       <span id="estado-red" class="hidden text-xs bg-yellow-400 text-yellow-900 px-2 py-1 rounded-full font-semibold">
         <i class="fa-solid fa-wifi"></i> Sin conexión
       </span>
-      <button id="btn-sync" class="hover:text-blue-200" title="Sincronizar ahora">
-        <i class="fa-solid fa-rotate"></i>
+      <!-- Módulo 1: botón Recargar (el icono gira mientras actualiza) -->
+      <button id="btn-recargar" class="hover:text-blue-200 disabled:opacity-60" title="Recargar contenido" aria-label="Recargar contenido">
+        <i id="icono-recargar" class="fa-solid fa-rotate"></i>
       </button>
     </div>
   </header>
+
+  <!-- Módulo 2: barra de búsqueda reactiva (se muestra con la lupa de la barra inferior) -->
+  <div id="barra-busqueda" class="hidden bg-white border-b border-gray-200 px-4 py-2">
+    <div class="flex items-center gap-2">
+      <i class="fa-solid fa-magnifying-glass text-gray-400"></i>
+      <input id="input-busqueda" type="search" autocomplete="off" placeholder="Buscar por autor o texto..."
+             class="flex-1 outline-none p-1 text-gray-800" aria-label="Buscar publicaciones">
+      <button id="btn-limpiar-busqueda" type="button" class="text-gray-400 hover:text-gray-600" aria-label="Limpiar búsqueda">
+        <i class="fa-solid fa-xmark"></i>
+      </button>
+    </div>
+    <p id="resumen-busqueda" class="text-xs text-gray-500 mt-1"></p>
+  </div>
 
   <!-- Área Principal de Contenido (Scrollable): el feed se pinta con JavaScript -->
   <main class="flex-1 overflow-y-auto p-4 pb-20" id="feed"></main>
@@ -60,24 +74,54 @@
     </form>
   </div>
 
+  <!-- Módulo 3: modal de perfil (se guarda en IndexedDB y en Cloud Firestore) -->
+  <div id="modal-perfil" class="hidden fixed inset-0 bg-black/50 z-20 flex items-end sm:items-center justify-center p-4">
+    <form id="form-perfil" class="bg-white w-full max-w-md rounded-lg shadow-xl p-5">
+      <h2 class="text-lg font-bold text-gray-800 mb-4"><i class="fa-regular fa-user"></i> Mi perfil</h2>
+
+      <label for="perfil-nombre" class="block text-sm text-gray-600 mb-1">Nombre</label>
+      <input id="perfil-nombre" type="text" maxlength="40" required
+             class="w-full border border-gray-300 rounded p-2 mb-3">
+
+      <label for="perfil-usuario" class="block text-sm text-gray-600 mb-1">Usuario</label>
+      <input id="perfil-usuario" type="text" maxlength="30" placeholder="@usuario"
+             class="w-full border border-gray-300 rounded p-2 mb-3">
+
+      <label for="perfil-correo" class="block text-sm text-gray-600 mb-1">Correo</label>
+      <input id="perfil-correo" type="email" maxlength="60"
+             class="w-full border border-gray-300 rounded p-2 mb-3">
+
+      <label for="perfil-bio" class="block text-sm text-gray-600 mb-1">Biografía</label>
+      <textarea id="perfil-bio" rows="3" maxlength="160"
+                class="w-full border border-gray-300 rounded p-2 mb-2"></textarea>
+
+      <p id="estado-perfil" class="text-xs text-gray-500 mb-3 min-h-[1rem]" role="status"></p>
+
+      <div class="flex justify-end gap-2">
+        <button type="button" id="btn-cancelar-perfil" class="px-4 py-2 rounded text-gray-600 hover:bg-gray-100">Cerrar</button>
+        <button type="submit" class="px-4 py-2 rounded bg-blue-600 text-white hover:bg-blue-700">Guardar perfil</button>
+      </div>
+    </form>
+  </div>
+
   <!-- Barra de Navegación Inferior (Bottom Navigation) -->
   <nav class="bg-white border-t border-gray-200 fixed bottom-0 w-full flex justify-around p-3 text-gray-500 pb-safe">
-    <a href="#" class="flex flex-col items-center text-blue-600">
+    <button type="button" id="nav-inicio" class="flex flex-col items-center text-blue-600">
       <i class="fa-solid fa-house text-xl mb-1"></i>
       <span class="text-[10px]">Inicio</span>
-    </a>
-    <a href="#" class="flex flex-col items-center hover:text-blue-600 transition">
+    </button>
+    <button type="button" id="nav-buscar" class="flex flex-col items-center hover:text-blue-600 transition">
       <i class="fa-solid fa-magnifying-glass text-xl mb-1"></i>
       <span class="text-[10px]">Buscar</span>
-    </a>
+    </button>
     <a href="#" class="flex flex-col items-center hover:text-blue-600 transition">
       <i class="fa-regular fa-bell text-xl mb-1"></i>
       <span class="text-[10px]">Avisos</span>
     </a>
-    <a href="#" class="flex flex-col items-center hover:text-blue-600 transition">
+    <button type="button" id="nav-perfil" class="flex flex-col items-center hover:text-blue-600 transition">
       <i class="fa-regular fa-user text-xl mb-1"></i>
-      <span class="text-[10px]">Perfil</span>
-    </a>
+      <span id="nav-perfil-texto" class="text-[10px]">Perfil</span>
+    </button>
   </nav>
 
   <!-- SDK de Firebase (versión Compat por CDN) + tu configuración -->
